@@ -1,0 +1,92 @@
+---
+title: "Exposição à China no Brasil sintético"
+subtitle: "Sensibilidade da estimativa de diferenças-em-diferenças sintéticas"
+date: "1º de dezembro de 2026"
+lang: pt-BR
+fontsize: 10pt
+geometry: margin=1.8cm
+output:
+  pdf_document:
+    latex_engine: xelatex
+header-includes:
+  - \usepackage{float}
+  - \floatplacement{table}{H}
+---
+
+```{r load-sensitivity-results, include=FALSE}
+output_dir <- file.path("data", "processed", "diagnostics", "brazil_sdid_pre_china_balance")
+specifications <- readr::read_csv(file.path(output_dir, "specifications.csv"), show_col_types = FALSE)
+donor_sensitivity <- readr::read_csv(file.path(output_dir, "donor_sensitivity.csv"), show_col_types = FALSE)
+baseline <- dplyr::filter(specifications, specification == "manuscript")
+exact <- dplyr::filter(specifications, specification == "balance_100")
+gabon <- dplyr::filter(donor_sensitivity, excluded_iso3c == "GAB")
+display_number <- function(value, digits) {
+  ifelse(is.na(value), "--", formatC(value, digits = digits, format = "f", decimal.mark = ","))
+}
+```
+
+Ao igualar a parcela das exportações de bens destinada à China antes de 2009, a
+estimativa para o Brasil passa de **`r display_number(baseline$estimate, 3)` para
+`r display_number(exact$estimate, 3)`** unidades de distância na Assembleia Geral
+da ONU. O equilíbrio exato piora o ajuste da votação anterior a 2009 e concentra
+os pesos. A exclusão do Gabão reduz a aproximação estimada, mantendo o mesmo alvo
+comercial.
+
+```{r table-balance-grid, echo=FALSE, message=FALSE}
+specifications |>
+  dplyr::filter(specification != "unconstrained_qp") |>
+  dplyr::transmute(
+    `Hiato fechado` = ifelse(is.na(share_gap_closed), "Original", paste0(100 * share_gap_closed, "%")),
+    `China no sintético (%)` = display_number(synthetic_china_share_pp, 2),
+    `Efeito estimado` = display_number(estimate, 3),
+    `Erro pré-2009` = display_number(rmspe_pre, 3),
+    `Doadores efetivos` = display_number(n_effective, 1),
+    `Peso dos cinco maiores (%)` = display_number(100 * top_five_weight, 1)
+  ) |>
+  knitr::kable(booktabs = TRUE, align = "lrrrrr",
+               caption = "Ajuste prévio e efeito pós-2009 sob diferentes alvos de equilíbrio comercial.")
+```
+
+O erro pré-2009 é a raiz do erro quadrático médio da distância depois de retirar
+a diferença média prévia entre Brasil e sintético. O número efetivo de doadores é
+$1/\sum_j w_j^2$. Efeitos negativos indicam aproximação à China. O equilíbrio
+comercial usa a média anual de 2004 a 2008 da parcela das exportações externas de
+bens destinada à China. A primeira coluna indica a fração do hiato comercial inicial fechada.
+O valor brasileiro é `r display_number(exact$brazil_china_share_pp, 2)`%.
+
+```{r table-donor-sensitivity, echo=FALSE, message=FALSE}
+donor_sensitivity |>
+  dplyr::transmute(
+    `Exclusão` = dplyr::case_when(
+      is.na(excluded_iso3c) ~ "Nenhuma", excluded_iso3c == "CRI" ~ "Costa Rica",
+      excluded_iso3c == "GAB" ~ "Gabão", excluded_iso3c == "SGP" ~ "Singapura",
+      TRUE ~ "Os três países"
+    ),
+    `Maior exposição disponível (%)` = display_number(max_donor_china_share_pp, 2),
+    `Efeito estimado` = display_number(estimate, 3),
+    `Erro pré-2009` = display_number(rmspe_pre, 3),
+    `Doadores efetivos` = display_number(n_effective, 1)
+  ) |>
+  knitr::kable(booktabs = TRUE, align = "lrrrr",
+               caption = "Efeito sob equilíbrio exato ao retirar doadores com exposição igual ou superior à brasileira.")
+```
+
+Gabão, Costa Rica e Singapura são os únicos doadores cuja exposição prévia alcança
+a brasileira. Juntos, recebem `r display_number(100 * exact$weight_at_or_above_brazil, 1)`%
+dos pesos com equilíbrio exato. Sem o Gabão, o efeito passa a
+`r display_number(gabon$estimate, 3)`. Sem os três, o maior valor restante é
+inferior ao brasileiro e nenhuma média ponderada dos doadores atinge o alvo.
+
+**Método e alcance.** A janela é 1997 a 2015, com tratamento a partir de 2009.
+Nos 95 doadores originais, a programação quadrática mantém a função objetivo
+original dos pesos dos países e acrescenta uma igualdade para a exposição à China.
+Os pesos dos anos ficam fixos, inclusive nas exclusões. A solução quadrática sem
+restrição comercial reproduz a estimativa do artigo com diferença inferior a
+0,0001. O exercício mede a sensibilidade das estimativas pontuais a um nível
+prévio de exposição. A trajetória do comércio e outras fontes de diferença entre
+Brasil e doadores ainda podem influenciar a comparação.
+
+**Fontes.** Painel de votação e pesos preparados para o manuscrito. Exposição
+comercial do ITPD-E, revisão 3, conforme o diagnóstico que produz a Tabela 5.
+Entradas locais consultadas em 1º de dezembro de 2026. O script de análise e os
+arquivos CSV registram parâmetros, pesos, resultados e hashes das entradas.
