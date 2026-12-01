@@ -1047,6 +1047,27 @@ knitr::kable(
   )
 ```
 
+```{r sdid-pre-china-balance-inputs, include=FALSE}
+pre_china_balance_dir <- file.path(
+  "data", "processed", "diagnostics", "brazil_sdid_pre_china_balance"
+)
+pre_china_balance <- readr::read_csv(
+  file.path(pre_china_balance_dir, "specifications.csv"), show_col_types = FALSE
+)
+pre_china_donor_sensitivity <- readr::read_csv(
+  file.path(pre_china_balance_dir, "donor_sensitivity.csv"), show_col_types = FALSE
+)
+pre_china_original <- dplyr::filter(pre_china_balance, specification == "manuscript")
+pre_china_half <- dplyr::filter(pre_china_balance, specification == "balance_50")
+pre_china_exact <- dplyr::filter(pre_china_balance, specification == "balance_100")
+pre_china_without_gabon <- dplyr::filter(pre_china_donor_sensitivity, excluded_iso3c == "GAB")
+stopifnot(nrow(pre_china_original) == 1L, nrow(pre_china_half) == 1L,
+          nrow(pre_china_exact) == 1L, nrow(pre_china_without_gabon) == 1L,
+          abs(pre_china_original$estimate - estimate) < 1e-8)
+```
+
+A key threat to our identification strategy is the possibility that the earlier deepening of commercial integration between Brazil and China is driving the results. The preceding analysis examines whether donors with larger increases in export exposure to China also moved closer to China in their UN voting. A complementary check is to assess how the estimate for Brazil changes as the synthetic comparison more closely matches Brazil’s pre-treatment exposure to China. We thus estimate several specifications with increasingly strict balance requirements. From 2004 to 2008, China received an average of `r sprintf("%.2f", pre_china_original$brazil_china_share_pp)` percent of Brazil’s goods exports, compared with `r sprintf("%.2f", pre_china_original$synthetic_china_share_pp)` percent in the synthetic comparison. Re-estimating the donor weights to close half of that gap, with the time weights held fixed, yields a point estimate of `r sprintf("%.3f", pre_china_half$estimate)`, close to the preferred estimate of `r sprintf("%.3f", pre_china_original$estimate)`. Exact balance yields `r sprintf("%.3f", pre_china_exact$estimate)`, but worsens the pre-treatment voting fit and reduces the effective number of donors from `r sprintf("%.1f", pre_china_original$n_effective)` to `r sprintf("%.1f", pre_china_exact$n_effective)`. Under exact balance, excluding Gabon changes the estimate to `r sprintf("%.3f", pre_china_without_gabon$estimate)` (Appendix Table \@ref(tab:sdid-pre-china-balance)).
+
 ## Issue-Area Evidence: Where Did Convergence Occur?
 
 ```{r selective-unga-diagnostic-numbers, include=FALSE}
@@ -1805,6 +1826,67 @@ b_est_latam <- sdid_latam_core_summary$estimate[[1]]
 ```
 
 Estimated without covariates, the Latin America donor-pool estimate has the same sign and a somewhat larger magnitude: `r sprintf("%.3f", b_est_latam)`, compared with `r sprintf("%.3f", b_est_main)` in the global donor pool. The regional pool has only `r sdid_latam_core_summary$n_donors[[1]]` donors and a slightly higher intercept-adjusted pre-treatment RMSPE (`r sprintf("%.3f", sdid_latam_core_summary$rmspe_pre[[1]])` versus `r sprintf("%.3f", sdid_fit_summary$rmspe_pre[[1]])`). Its placebo SE is `r sprintf("%.3f", sdid_latam_core_summary$se_placebo[[1]])`, based on `r format(as.integer(sdid_latam_core_summary$se_replications[[1]]), big.mark = ",", scientific = FALSE, trim = TRUE)` replications, and the normal-approximation 95 percent interval [`r sprintf("%.3f", sdid_latam_core_summary$ci_95_low[[1]])`, `r sprintf("%.3f", sdid_latam_core_summary$ci_95_high[[1]])`] includes zero. Because the directional placebo comparison is computed within this regional pool, which contains only `r sdid_latam_core_summary$n_donors[[1]]` donor units, even Brazil being the `r scales::ordinal(sdid_latam_core_summary$rank_one_sided_negative[[1]])` most negative among all `r sdid_latam_core_summary$rank_denominator[[1]]` assignments yields a p-value of only `r sprintf("%.3f", sdid_latam_core_summary$p_rank_one_sided_negative[[1]])`. In other words, the regional donor pool does not provide enough power to estimate the effect precisely. The point estimate is nevertheless consistent with the main result and, if anything, is somewhat larger in absolute value than the estimate from the larger global donor pool.
+
+### Sensitivity to Pre-Treatment Trade Exposure
+
+```{r sdid-pre-china-balance, message=FALSE, warning=FALSE, echo=FALSE, results='asis'}
+pre_china_panel_a <- pre_china_balance %>%
+  dplyr::filter(specification != "unconstrained_qp") %>%
+  dplyr::transmute(
+    Specification = dplyr::if_else(
+      is.na(share_gap_closed), "Preferred specification", sprintf("%.0f%% of gap closed", 100 * share_gap_closed)
+    ),
+    `China share (%)` = sprintf("%.2f", synthetic_china_share_pp),
+    ATT = sprintf("%.3f", estimate),
+    `Pre-treatment RMSPE` = sprintf("%.3f", rmspe_pre),
+    `Effective donors` = sprintf("%.1f", n_effective)
+  )
+
+pre_china_panel_b <- pre_china_donor_sensitivity %>%
+  dplyr::filter(!is.na(excluded_iso3c)) %>%
+  dplyr::transmute(
+    Specification = dplyr::case_when(
+      excluded_iso3c == "CRI" ~ "Exclude Costa Rica",
+      excluded_iso3c == "GAB" ~ "Exclude Gabon",
+      excluded_iso3c == "SGP" ~ "Exclude Singapore",
+      excluded_iso3c == "CRI+GAB+SGP" ~ "Exclude all three"
+    ),
+    `China share (%)` = dplyr::if_else(
+      feasible, sprintf("%.2f", pre_china_exact$brazil_china_share_pp), "Infeasible"
+    ),
+    ATT = dplyr::if_else(feasible, sprintf("%.3f", estimate), "--"),
+    `Pre-treatment RMSPE` = dplyr::if_else(feasible, sprintf("%.3f", rmspe_pre), "--"),
+    `Effective donors` = dplyr::if_else(feasible, sprintf("%.1f", n_effective), "--")
+  )
+
+pre_china_max_after_exclusions <- pre_china_donor_sensitivity %>%
+  dplyr::filter(excluded_iso3c == "CRI+GAB+SGP") %>%
+  dplyr::pull(max_donor_china_share_pp)
+
+knitr::kable(
+  dplyr::bind_rows(pre_china_panel_a, pre_china_panel_b),
+  format = "latex", booktabs = TRUE, align = "lrrrr",
+  caption = "Brazil SDiD sensitivity to balance on pre-treatment export exposure to China."
+) %>%
+  kableExtra::kable_styling(latex_options = "HOLD_position", font_size = 9) %>%
+  kableExtra::pack_rows("A. Progressively closer balance on pre-treatment exposure", 1, nrow(pre_china_panel_a)) %>%
+  kableExtra::pack_rows(
+    "B. Donor exclusions under exact balance",
+    nrow(pre_china_panel_a) + 1L, nrow(pre_china_panel_a) + nrow(pre_china_panel_b)
+  ) %>%
+  kableExtra::footnote(
+    general = paste0(
+      "China share is the synthetic comparison's weighted mean of country-level 2004--2008 average annual shares of external goods exports going to China. ",
+      sprintf("Brazil's share is %.2f percent. ", pre_china_exact$brazil_china_share_pp),
+      "Panel A uses the 95 original donors. All re-estimates keep the 1997--2015 panel window, the 2009 treatment onset, and the original time weights. ",
+      "Pre-treatment RMSPE adjusts for the average pre-treatment level gap. The effective number of donors is the inverse sum of squared donor weights. ",
+      sprintf("Without Costa Rica, Gabon, and Singapore, the largest remaining donor share is %.2f percent, below Brazil's share. ",
+              pre_china_max_after_exclusions),
+      "The outcome is absolute UNGA ideal-point distance to China. Estimates are reported as point estimates."
+    ),
+    general_title = "Note: ", threeparttable = TRUE
+  )
+```
 
 ## Selected Public-Cue Cross-Country Analyses
 
